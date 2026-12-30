@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.5
+
+GCC (Grand Crew Championship) crew-ranking range caps raised to the
+server-verified ceiling.
+
+### Changed
+
+- **`gcc_progress_range_contract` caps raised from `top<=50` / `before,after<=30`
+  / `total<=100` to `top<=500` / `before,after<=500` / `total<=1000`.** Live
+  probes against prod-web established the real server behaviour, which the
+  earlier docstrings had marked "unverified":
+  - `top` returns a **contiguous** board head (ranks `1..N`) and is **clamped
+    server-side at 500** — `top=1000` returns exactly the same 501 rows as
+    `top=500` (ranks `1..501`). So the global crew count is readable in one
+    request up to the top 500 (+ the caller's own crew), out of a season field
+    of ~131k crews (`cardinality`).
+  - `after` / `before` are **anchored to the authenticated crew's own rank**
+    (not to rank 1 or to an arbitrary offset) and also clamp at 500. e.g. with
+    the caller at rank ~138, `after=500` returns ranks ~138..638.
+  - `offset` other than 0 is **refused by the server** (`error_code 403`), so
+    there is still no pagination; the `offset` field stays validated at
+    `0..1000` for completeness but only `0` is honoured.
+  - **Reaching a literal global top-1000 is therefore not possible** via this
+    route for a typical account: `top` caps the head at 500, `after`/`before`
+    only widen a window around the caller's own rank, and `offset` paging is
+    rejected. The caller's reachable rank span is `max(500, own_rank + 500)`.
+  - The probe operation label dropped its `; unverified` suffix accordingly.
+
 ## 0.7.4
 
 The Weekly Elite Cup (`ET_WEEKLY_CREW_TRIAL`), read-only.

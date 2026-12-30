@@ -56,11 +56,11 @@ def test_exploratory_explicit_opt_in_and_native_parameter_order():
 
 
 @pytest.mark.parametrize("kwargs", [
-    {"top": 0}, {"top": 51}, {"top": True}, {"top": None},
-    {"before": -1}, {"before": 31}, {"before": 1.5},
-    {"after": -1}, {"after": 31}, {"after": False},
+    {"top": 0}, {"top": 501}, {"top": True}, {"top": None},
+    {"before": -1}, {"before": 501}, {"before": 1.5},
+    {"after": -1}, {"after": 501}, {"after": False},
     {"offset": -1}, {"offset": 1001}, {"offset": 2**31},
-    {"top": 50, "after": 30, "before": 30},
+    {"top": 500, "after": 500, "before": 500},
 ])
 def test_bounds_reject_bad_values(kwargs):
     vals = dict(top=20, before=10, after=10, offset=0)
@@ -69,10 +69,26 @@ def test_bounds_reject_bad_values(kwargs):
         gcc_progress_range_contract(StandingRange(**vals), exploratory=True)
 
 
+@pytest.mark.parametrize("vals", [
+    {"top": 500, "after": 0, "before": 0, "offset": 0},
+    {"top": 500, "after": 500, "before": 0, "offset": 0},
+    {"top": 1, "after": 500, "before": 0, "offset": 0},
+    {"top": 250, "after": 500, "before": 250, "offset": 0},
+])
+def test_verified_500_caps_accepted(vals):
+    # Live prod-web probes (0.7.5) confirmed the server honours top<=500 and
+    # after/before<=500 (each clamped server-side at 500); these must build.
+    c = gcc_progress_range_contract(StandingRange(**vals), exploratory=True)
+    assert c.route == "leaderboard/crew-champs-v2/viewcrew"
+    assert c.params["top"] == vals["top"]
+    assert c.params["after"] == vals["after"]
+    assert c.params["before"] == vals["before"]
+
+
 def test_tampered_signed_contracts_rejected():
     c = gcc_progress_range_contract(StandingRange(10, 10, 0, top=20), exploratory=True)
     bad = [
-        replace(c, params={**c.params, "after": 31}),
+        replace(c, params={**c.params, "after": 501}),
         replace(c, params={"top": 20, "app_ver": "6.8.0", "after": 10,
                            "before": 10, "offset": 0}),
         replace(c, params={**c.params, "offset": -1}),
@@ -203,4 +219,4 @@ def test_typed_helper_decodes_with_exactly_one_read(monkeypatch):
     assert isinstance(result, GCCProgressCrewScores)
     assert len(result.crews) == 3
     assert len(calls) == 1
-    assert calls[0].operation.endswith("(bounded range probe; unverified)")
+    assert calls[0].operation.endswith("(bounded range probe)")

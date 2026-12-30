@@ -285,29 +285,36 @@ def gcc_progress_contract(*, endpoint_prefix: str = GCC_METADATA_DEFAULT_PREFIX,
                         "Fetches GCC current progress (experimental)")
 
 # Bounded exploration of the SAME read-only GCC route. The 6.8.0 native
-# generic standings serializer accepts these four integers, but the GCC UI
-# call site was observed using common(); arbitrary ranges are NOT verified.
-_GCC_RANGE_PROBE_OPERATION = "Fetches GCC current progress (bounded range probe; unverified)"
+# generic standings serializer accepts these four integers. Live probes
+# against prod-web (0.7.5) established the server's behaviour: `top` returns a
+# contiguous board head (ranks 1..N) and is clamped server-side at 500;
+# `after`/`before` are anchored to the authenticated crew's OWN rank and
+# likewise clamp at 500; any `offset` other than 0 is refused (error_code 403).
+# The caps below mirror what prod-web will actually return.
+_GCC_RANGE_PROBE_OPERATION = "Fetches GCC current progress (bounded range probe)"
 
 
 def gcc_progress_range_contract(ranges: StandingRange, *, app_version: str = "6.8.0",
                                 exploratory: bool = False) -> ReadContract:
     """Explicitly opt in to one bounded GCC progress range, never crawling.
 
-    No full pagination/offset semantics are inferred. Avoid the native signed
-    32-bit domain's huge values until a server response establishes behavior.
-    Keep the known common-range production method separate.
+    Server behaviour is now verified (see the note above the operation label):
+    `top` is clamped at 500 and `after`/`before` are anchored to the caller's
+    own crew and clamp at 500, so these caps request only what prod-web will
+    actually return. An `offset` other than 0 is refused by the server, so no
+    pagination is provided. Keep the known common-range production method
+    separate.
     """
     if exploratory is not True:
         raise ReadContractError("exploratory=True required for a GCC range probe")
     if not isinstance(ranges, StandingRange):
         raise ReadContractError("an explicit StandingRange is required")
-    if (type(ranges.top) is not int or not 1 <= ranges.top <= 50 or
-            type(ranges.after) is not int or not 0 <= ranges.after <= 30 or
-            type(ranges.before) is not int or not 0 <= ranges.before <= 30 or
+    if (type(ranges.top) is not int or not 1 <= ranges.top <= 500 or
+            type(ranges.after) is not int or not 0 <= ranges.after <= 500 or
+            type(ranges.before) is not int or not 0 <= ranges.before <= 500 or
             type(ranges.offset) is not int or not 0 <= ranges.offset <= 1000 or
-            ranges.top + ranges.before + ranges.after > 100):
-        raise ReadContractError("GCC probe ranges must be bounded (top 1..50, before/after 0..30, offset 0..1000, total <=100)")
+            ranges.top + ranges.before + ranges.after > 1000):
+        raise ReadContractError("GCC probe ranges must be bounded (top 1..500, before/after 0..500, offset 0..1000, total <=1000)")
     params = OrderedDict([("app_ver", _version(app_version))])
     params.update(ranges.as_wire_params())
     return ReadContract(GCC_METADATA_DEFAULT_PREFIX + "viewcrew", params, 3,
