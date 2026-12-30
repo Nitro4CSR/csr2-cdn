@@ -18,18 +18,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Release-gating tests. Linux runners only: they are fast and plentiful, so
+  # the release never waits on (or is blocked by) a capacity-starved macOS or
+  # Windows runner. ubuntu-24.04, not ubuntu-latest: ubuntu-latest moved to
+  # 26.04, whose setup-python has no 3.9 build, so ubuntu-latest x 3.9 fails to
+  # install.
   test:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    # A hung or runner-starved job fails fast instead of blocking the release.
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      # Mirror ci.yml: full interpreter range on Linux, oldest+newest on
-      # Windows, newest on macOS. A 5-version macOS leg queues on scarce runners
-      # and gets cancelled, which previously blocked releases.
-      # ubuntu-24.04, not ubuntu-latest: ubuntu-latest moved to 26.04, whose
-      # setup-python has no 3.9 build, so ubuntu-latest x 3.9 fails to install.
       matrix:
         include:
           - { os: ubuntu-24.04, python: '3.9' }
@@ -37,6 +36,30 @@ jobs:
           - { os: ubuntu-24.04, python: '3.11' }
           - { os: ubuntu-24.04, python: '3.12' }
           - { os: ubuntu-24.04, python: '3.13' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[dev,events,attestation]"
+      - run: python -m pytest -q
+
+  # Cross-platform signal only. macOS/Windows hosted runners can be
+  # capacity-starved ("not acquired by Runner of type hosted"), which must not
+  # delay or fail a release, so this job does NOT gate build/publish:
+  # continue-on-error keeps a starved or failing leg from blocking the release.
+  test-crossplatform:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }} (non-blocking)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { os: windows-latest, python: '3.9' }
           - { os: windows-latest, python: '3.13' }
           - { os: macos-latest, python: '3.13' }
