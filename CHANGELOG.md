@@ -28,6 +28,18 @@ server-verified ceiling.
     rejected. The caller's reachable rank span is `max(500, own_rank + 500)`.
   - The probe operation label dropped its `; unverified` suffix accordingly.
 
+### Added
+
+- **`CSR2Services.get_gcc_ranked_table(neighborhood=True)`** — the largest GCC
+  crew table a single account can read, as one deduplicated, rank-sorted
+  `GCCProgressCrewScores`. It merges the board head (ranks `1..500`) with the
+  authenticated crew's own neighbourhood (`before=500`/`after=499`, anchored to
+  its own rank), making one read when `neighborhood=False` and two otherwise.
+  This is explicitly **not** a full ladder: `top` clamps at 500, `after`/
+  `before` only widen a window around the caller's own crew, and `offset`
+  paging is server-refused, so ranks outside that union are unreadable from a
+  single account.
+
 ## 0.7.4
 
 The Weekly Elite Cup (`ET_WEEKLY_CREW_TRIAL`), read-only.

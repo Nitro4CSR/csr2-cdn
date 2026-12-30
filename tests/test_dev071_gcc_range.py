@@ -220,3 +220,52 @@ def test_typed_helper_decodes_with_exactly_one_read(monkeypatch):
     assert len(result.crews) == 3
     assert len(calls) == 1
     assert calls[0].operation.endswith("(bounded range probe)")
+
+
+def _gcc_node(ranks, *, cardinality=131403):
+    return {
+        "app_ver": "6.8.0", "cardinality": cardinality, "tier": "tier1",
+        "bucket": 1, "error_code": 0,
+        "scores": [
+            {"crew_id": "c%d" % r, "name": "Crew %d" % r, "rank": r,
+             "score": 10_000 - r, "logo": {}}
+            for r in ranks
+        ],
+    }
+
+
+def test_ranked_table_merges_head_and_window_deduped_and_sorted(monkeypatch):
+    svc = CSR2Services("12345678901", allow_network=False)
+    calls = []
+
+    def fake(ranges, *, exploratory):
+        calls.append(ranges)
+        # first call = board head (top 500), second = own window
+        if len(calls) == 1:
+            assert ranges.top == 500 and ranges.after == 0 and ranges.before == 0
+            return _gcc_node([1, 2, 3, 4, 5])
+        assert ranges.top == 1 and ranges.before == 500 and ranges.after == 499
+        assert ranges.top + ranges.before + ranges.after <= 1000
+        return _gcc_node([3, 4, 5, 6, 7])  # overlaps 3,4,5
+
+    monkeypatch.setattr(svc, "get_gcc_progress_range_response", fake)
+    table = svc.get_gcc_ranked_table()
+    assert len(calls) == 2
+    assert isinstance(table, GCCProgressCrewScores)
+    assert [c.rank for c in table.crews] == [1, 2, 3, 4, 5, 6, 7]
+    assert [c.crew_id for c in table.crews] == ["c%d" % r for r in range(1, 8)]
+    assert table.extras.get("cardinality") == 131403
+
+
+def test_ranked_table_head_only_single_read(monkeypatch):
+    svc = CSR2Services("12345678901", allow_network=False)
+    calls = []
+
+    def fake(ranges, *, exploratory):
+        calls.append(ranges)
+        return _gcc_node([1, 2, 3])
+
+    monkeypatch.setattr(svc, "get_gcc_progress_range_response", fake)
+    table = svc.get_gcc_ranked_table(neighborhood=False)
+    assert len(calls) == 1
+    assert [c.rank for c in table.crews] == [1, 2, 3]

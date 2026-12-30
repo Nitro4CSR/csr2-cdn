@@ -306,11 +306,12 @@ class CSR2Services:
 
     def prepare_gcc_progress_range(self, ranges: StandingRange, *,
                                    exploratory: bool = False) -> ReadContract:
-        """Prepare an unverified, bounded GCC range without I/O.
+        """Prepare one bounded GCC range without I/O.
 
-        The published default `prepare_gcc_progress` remains unchanged.
-        Native generic range serialization is known; expanded GCC server
-        behavior (including offset) is not. No automatic paging is provided.
+        The published default `prepare_gcc_progress` remains unchanged. Live
+        probes verified the server's behaviour: `top` is clamped at 500 and
+        `after`/`before` are anchored to the caller's own crew (also capped at
+        500); `offset` other than 0 is refused. No automatic paging is provided.
         """
         return gcc_progress_range_contract(ranges, app_version=self.app_version,
                                            exploratory=exploratory)
@@ -325,13 +326,59 @@ class CSR2Services:
                                exploratory: bool = False):
         """Decode one opt-in GCC progress range into typed crew standings.
 
-        The server's treatment of non-common ranges and offsets is not yet
-        validated. This method does not page, cache or claim completeness.
+        The server honours `top` up to 500 and `after`/`before` up to 500
+        (anchored to the caller's own crew); `offset` other than 0 is refused.
+        This method does not page, cache or claim completeness; see
+        `get_gcc_ranked_table` for the deduplicated board-head + own-window.
         """
         from .service_models import GCCProgressCrewScores
         response = self.get_gcc_progress_range_response(
             ranges, exploratory=exploratory)
         return GCCProgressCrewScores.from_response(response)
+
+    def get_gcc_ranked_table(self, *, neighborhood: bool = True):
+        """Largest GCC crew table a single account can read, deduped and ranked.
+
+        Combines the board head (ranks ``1..500`` — the server's hard ``top``
+        cap) with, by default, the authenticated crew's own neighbourhood
+        (``before``/``after`` are anchored to its own rank, so roughly
+        ``own_rank-500 .. own_rank+499``). Rows from both reads are merged by
+        crew, de-duplicated, and sorted by ascending rank into one
+        ``GCCProgressCrewScores``.
+
+        This is the maximum one account can enumerate and is NOT a full ladder:
+        live probes established that ``top`` is clamped server-side at 500,
+        ``after``/``before`` only widen a window around the caller's own crew,
+        and any ``offset`` other than 0 is refused (``error_code 403``). Ranks
+        outside the returned union are not retrievable from this account. The
+        top-level ``cardinality`` (total crews in the season) stays available
+        in ``extras``. Read-only: one read when ``neighborhood`` is False, two
+        when True.
+        """
+        from .service_models import GCCProgressCrewScores
+        head = self.get_gcc_progress_range_response(
+            StandingRange(after=0, before=0, offset=0, top=500), exploratory=True)
+        node = dict(head) if isinstance(head, Mapping) else {}
+        rows = list(node.get("scores") or [])
+        if neighborhood:
+            # top=1 + before=500 + after=499 keeps the request at the <=1000
+            # total cap while covering the widest own-crew window the server
+            # will serve. For a top-500 crew this just overlaps the head.
+            window = self.get_gcc_progress_range_response(
+                StandingRange(after=499, before=500, offset=0, top=1),
+                exploratory=True)
+            if isinstance(window, Mapping):
+                rows += list(window.get("scores") or [])
+        merged: "dict[Any, Mapping[str, Any]]" = {}
+        for row in rows:
+            if isinstance(row, Mapping):
+                crew_id = row.get("crew_id")
+                if crew_id is not None and crew_id not in merged:
+                    merged[crew_id] = row
+        node["scores"] = sorted(
+            merged.values(),
+            key=lambda r: r.get("rank") if isinstance(r.get("rank"), int) else 1 << 62)
+        return GCCProgressCrewScores.from_response(node)
 
     def get_crew_rp_snapshot(self, *, expected_member_count: Optional[int] = None,
                              previous=None, season_marker: Optional[str] = None,
