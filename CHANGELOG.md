@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.6
+
+Player name search (the crew-invite lookup), read-only.
+
+### Added
+
+- **`CSR2Services.search_players(name, *, page_size=50, page_offset=0)`** and
+  **`search_players_all(name)`** — the in-game crew-invite player search
+  (`crews/searchPlayer`), with a typed `PlayerSearchResult` / `PlayerSearchResults`
+  model. Each hit carries the public profile the invite screen shows
+  (`player_uid`, `name`, `crew_uid`, `level`, `tier`, `player_rp`,
+  `garage_value`, `career_earning`, `car_pp`, `car_ep`, `last_log_in_time`,
+  `avatar_index`, `preferred_avatar_type`, `invited`). `facebook_id` is kept
+  out of typed output (reachable via `extras`), matching the package's
+  real-world-account policy.
+- Request shape and limits were live-verified against prod-web: the request is
+  `{app_ver, search_name, page_size, page_offset}` (`search_name` is the only
+  accepted query key); **`page_size` is clamped server-side at 50**, and
+  **`page_offset` is a page index clamped at 1** — only two pages exist and
+  they overlap, so one term reaches roughly 50..100 distinct players, not the
+  whole playerbase. `search_players_all` reads both pages and dedupes by
+  `player_uid` for the widest single-term result.
+
 ## 0.7.5
 
 GCC (Grand Crew Championship) crew-ranking range caps raised to the

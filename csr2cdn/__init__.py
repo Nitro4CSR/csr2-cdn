@@ -84,6 +84,7 @@ from csr2cdn.service_models import (
     LeaderboardEntry, LeaderboardPage, LeaderboardScore, ServiceResponseError,
     GCCProgressCrewScore, GCCProgressCrewScores,
 )
+from csr2cdn.player_search import PlayerSearchResult, PlayerSearchResults
 from csr2cdn.crew_service_reads import (
     CrewEventProgress, CrewRankEntry, CrewRankings,
     CrewMilestone, CrewPerks,
@@ -161,7 +162,7 @@ from csr2cdn.snapshots import (
     SnapshotNotFoundError,
 )
 
-__version__ = "0.7.5"
+__version__ = "0.7.6"
 
 __all__ = [
     "CSR2Services", "ServiceNetworkDisabled", "ServiceHTTPError",
@@ -171,6 +172,7 @@ __all__ = [
     "OwnCrew", "CrewCar", "CrewMember", "CrewMembers", "GCCCrewStanding", "GCCCrewStandings",
     "LeaderboardEntry", "LeaderboardPage", "LeaderboardScore",
     "GCCProgressCrewScore", "GCCProgressCrewScores",
+    "PlayerSearchResult", "PlayerSearchResults",
     "ServiceResponseError", "CrewOptionalSnapshot", "CrewOptionalStats", "CrewMemberOptionalStats",
     "CrewTournament", "CrewTournamentEvent", "CrewTournamentRival", "TOURNAMENT_CADENCE_DAYS",
     "CrewMemberVehicle", "CrewVehicleGacha", "CrewVehicleAppearance", "CrewVehicleVisuals", "CrewVisualSelection", "InteriorDisplayName", "CrewEmblem",

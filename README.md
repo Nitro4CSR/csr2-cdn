@@ -830,6 +830,31 @@ A leagues score response carries a 64-hex `sig`. `LeaderboardScore` reports
 `signature_present` and deliberately does not retain the signature itself; it
 stays in `extras`.
 
+## Player search
+
+The crew-invite player lookup (`crews/searchPlayer`) is exposed as a read-only
+search by name:
+
+```python
+from csr2cdn.services import CSR2Services
+
+with CSR2Services(player_id, allow_network=True) as svc:
+    page = svc.search_players("Speed")           # one page, up to 50 hits
+    for p in page.players:
+        print(p.name, p.player_uid, p.level, p.tier, p.player_rp)
+
+    everyone = svc.search_players_all("Speed")    # both pages, deduped
+```
+
+Each hit is the public profile the in-game invite screen shows (`name`,
+`player_uid`, `crew_uid`, `level`, `tier`, `player_rp`, `garage_value`,
+`career_earning`, `car_pp`, `car_ep`, `last_log_in_time`, `avatar_index`,
+`preferred_avatar_type`, `invited`). The server caps a page at **50** results
+and exposes only **two** pages (`page_offset` 0 and 1, which overlap), so a
+single search term reaches roughly 50–100 distinct players — it is a lookup,
+not a full playerbase enumeration. `facebook_id` is returned by the server but,
+like elsewhere, is not surfaced as a typed field; it stays in `extras`.
+
 ## What this package does not model
 
 Some wire fields are read and deliberately not surfaced as typed attributes:

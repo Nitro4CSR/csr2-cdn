@@ -27,6 +27,7 @@ from csr2cdn._service_reads import (
     wildcard_status_contract, crew_perks_contract,
     season_pass_contract, collections_blob_contract, grand_tour_contract,
     weekly_leaderboard_contract, WEEKLY_LEADERBOARDS, tournament_race_contract,
+    search_player_contract, SEARCH_PLAYER_MAX_PAGE_SIZE, SEARCH_PLAYER_MAX_PAGE_OFFSET,
 )
 from csr2cdn.service_events import EventCatalog, EventResolutionError
 from csr2cdn.service_discovery import ShowdownDiscovery
@@ -379,6 +380,61 @@ class CSR2Services:
             merged.values(),
             key=lambda r: r.get("rank") if isinstance(r.get("rank"), int) else 1 << 62)
         return GCCProgressCrewScores.from_response(node)
+
+    def prepare_player_search(self, search_name: str, *, page_size: int = 50,
+                              page_offset: int = 0) -> ReadContract:
+        """Offline `crews/searchPlayer` contract (the crew-invite name search).
+
+        `page_size` is capped at the server's verified 50 and `page_offset` at
+        1 (only two pages exist). No I/O.
+        """
+        return search_player_contract(search_name, page_size=page_size,
+                                      page_offset=page_offset,
+                                      app_version=self.app_version)
+
+    def get_player_search_response(self, search_name: str, *, page_size: int = 50,
+                                   page_offset: int = 0) -> Any:
+        """One live `crews/searchPlayer` read; returns the in-memory JSON."""
+        return self._read(self.prepare_player_search(
+            search_name, page_size=page_size, page_offset=page_offset))
+
+    def search_players(self, search_name: str, *, page_size: int = 50,
+                       page_offset: int = 0):
+        """Search players by name and decode one page of results.
+
+        Mirrors the in-game crew-invite search. The server caps a page at 50
+        and exposes only `page_offset` 0 and 1, so one page returns up to 50
+        matches; use `search_players_all` to merge both pages. Read-only.
+        """
+        from .player_search import PlayerSearchResults
+        return PlayerSearchResults.from_response(self.get_player_search_response(
+            search_name, page_size=page_size, page_offset=page_offset))
+
+    def search_players_all(self, search_name: str, *, page_size: int = 50):
+        """Most players one term can reach: both pages merged, deduped by uid.
+
+        Reads `page_offset` 0 and 1 and unions them (page 1 may add distinct
+        players but overlaps page 0 heavily), yielding roughly 50..100 distinct
+        players for the term — not a full playerbase enumeration, which the
+        server does not expose. Makes two reads. Read-only.
+        """
+        from .player_search import PlayerSearchResults
+        seen: "dict[str, Any]" = {}
+        merged_rows = []
+        last_node: Mapping[str, Any] = {}
+        for page in range(SEARCH_PLAYER_MAX_PAGE_OFFSET + 1):
+            node = self.get_player_search_response(
+                search_name, page_size=page_size, page_offset=page)
+            last_node = node if isinstance(node, Mapping) else last_node
+            for row in (node.get("results") or []) if isinstance(node, Mapping) else []:
+                if isinstance(row, Mapping):
+                    uid = row.get("player_uid")
+                    if uid is not None and uid not in seen:
+                        seen[uid] = row
+                        merged_rows.append(row)
+        synthesized = dict(last_node)
+        synthesized["results"] = merged_rows
+        return PlayerSearchResults.from_response(synthesized)
 
     def get_crew_rp_snapshot(self, *, expected_member_count: Optional[int] = None,
                              previous=None, season_marker: Optional[str] = None,

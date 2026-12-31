@@ -321,6 +321,44 @@ def gcc_progress_range_contract(ranges: StandingRange, *, app_version: str = "6.
                         _GCC_RANGE_PROBE_OPERATION)
 
 
+# The crew-invite player name search (native `SearchForPlayer`). Live-verified
+# behaviour against prod-web (0.7.6): the request keys are `search_name` (the
+# only accepted query key; `name`/`nickname`/`query`/... all 500), plus the
+# snake_case `page_size` and `page_offset`. `page_size` is clamped server-side
+# at 50 (requesting more still returns 50). `page_offset` is a 0-indexed PAGE
+# number clamped at 1, so at most two pages exist; page 1 may hold additional
+# distinct players but overlaps page 0 heavily, so the reachable distinct set
+# per term is roughly 50..100, not a full enumeration.
+SEARCH_PLAYER_ROUTE = "crews/searchPlayer"
+SEARCH_PLAYER_MAX_PAGE_SIZE = 50
+SEARCH_PLAYER_MAX_PAGE_OFFSET = 1
+_SEARCH_PLAYER_OPERATION = "Fetches crew-invite player name search results"
+
+
+def search_player_contract(search_name: str, *, page_size: int = 50,
+                           page_offset: int = 0,
+                           app_version: str = "6.8.0") -> ReadContract:
+    """One signed `crews/searchPlayer` read (the crew-invite name search).
+
+    `page_size` is capped at the server's verified limit of 50 and
+    `page_offset` at 1 (only two pages exist). No crawling is provided; see the
+    note above the operation label for the reachable-set semantics.
+    """
+    if not isinstance(search_name, str) or not 1 <= len(search_name.strip()) <= 180:
+        raise ReadContractError("search_name must be a non-empty string up to 180 chars")
+    if (type(page_size) is not int or not 1 <= page_size <= SEARCH_PLAYER_MAX_PAGE_SIZE):
+        raise ReadContractError("page_size must be 1..%d (server clamps at %d)"
+                                % (SEARCH_PLAYER_MAX_PAGE_SIZE, SEARCH_PLAYER_MAX_PAGE_SIZE))
+    if (type(page_offset) is not int
+            or not 0 <= page_offset <= SEARCH_PLAYER_MAX_PAGE_OFFSET):
+        raise ReadContractError("page_offset must be 0..%d (only two pages exist)"
+                                % SEARCH_PLAYER_MAX_PAGE_OFFSET)
+    params = OrderedDict([("app_ver", _version(app_version)),
+                          ("search_name", search_name),
+                          ("page_size", page_size), ("page_offset", page_offset)])
+    return ReadContract(SEARCH_PLAYER_ROUTE, params, 3, _SEARCH_PLAYER_OPERATION)
+
+
 # ---------------------------------------------------------------------------
 # 0.7.2 additions, reconstructed from the 6.8.0 IL2CPP metadata rather than
 # from ARM64 disassembly. Provenance differs from the contracts above and is
@@ -557,6 +595,13 @@ def prepare_read_contract(
                 range_fields, app_version=contract.params["app_ver"], exploratory=True)
         else:
             canonical = gcc_progress_contract(app_version=contract.params["app_ver"])
+    elif (contract.route == SEARCH_PLAYER_ROUTE and contract.request_type == 3 and
+          contract.operation == _SEARCH_PLAYER_OPERATION):
+        if tuple(contract.params) != ("app_ver", "search_name", "page_size", "page_offset"):
+            raise ReadContractError("unexpected player-search request fields")
+        canonical = search_player_contract(
+            contract.params["search_name"], page_size=contract.params["page_size"],
+            page_offset=contract.params["page_offset"], app_version=contract.params["app_ver"])
     elif (contract.route.startswith("leaderboard/") and
           contract.route.endswith("/scores/crewmembers") and contract.request_type == 5 and
           contract.operation == "Fetches event crew-member standings"):
@@ -693,4 +738,6 @@ __all__ = [
     "tournament_race_contract",
     "weekly_leaderboard_contract", "WEEKLY_LEADERBOARDS",
     "WILDCARD_ROUTES", "wildcard_status_contract", "crew_perks_contract",
+    "SEARCH_PLAYER_ROUTE", "SEARCH_PLAYER_MAX_PAGE_SIZE",
+    "SEARCH_PLAYER_MAX_PAGE_OFFSET", "search_player_contract",
 ]
